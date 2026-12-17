@@ -1,0 +1,13 @@
+(function(root){'use strict';
+const V=typeof module!=='undefined'?require('./engine'):root.Vocal,F=Number.isFinite,keys=['a','i','u','e','o'],storageKey='mixvoice-high-vowel-v1',low=250,high=700;
+// Pitch-local empirical harmonic templates, not high-F0 formants or phoneme recognition.
+function feature(f){if(!f||![f.f,f.p,f.rms,f.clip,f.residual].every(F)||f.f<=low||f.f>high||f.p<.86||f.rms< -43||f.clip>=.01||f.residual>.20||!Array.isArray(f.h)||f.h.length!==6||!f.h.every(F)||f.h.filter(x=>x>=-42).length<4)return null;let h=f.h.map(x=>V.clamp(x,-45,35)),mean=h.reduce((a,b)=>a+b,0)/6;return {m:V.midi(f.f),h:h.map(x=>x-mean),rms:f.rms}}
+function valid(x){return x&&F(x.m)&&x.m>V.midi(low)&&x.m<=V.midi(high)&&F(x.rms)&&x.rms>=-43&&x.rms<=0&&Array.isArray(x.h)&&x.h.length===6&&x.h.every(v=>F(v)&&Math.abs(v)<=80)}
+const dist=(a,b)=>Math.sqrt(a.h.reduce((s,x,i)=>s+(x-b.h[i])**2,0)/6);
+function clean(p){return Object.fromEntries(keys.map(k=>[k,(Array.isArray(p?.[k])?p[k]:[]).filter(valid).slice(0,90).map(x=>({m:x.m,h:x.h.slice(),rms:x.rms}))]))}
+function add(p,k,x){p=clean(p);if(!keys.includes(k)||!valid(x))return p;let n=Math.round(x.m),old=p[k],same=old.filter(y=>Math.round(y.m)===n).slice(0,5),other=old.filter(y=>Math.round(y.m)!==n);p[k]=[x,...same,...other].slice(0,90);return clean(p)}
+function summarize(frames){let a=frames.map(feature).filter(Boolean);if(a.length<20||a.length/Math.max(1,frames.length)<.75)return null;let m=V.median(a.map(x=>x.m)),x={m,h:Array.from({length:6},(_,i)=>V.median(a.map(z=>z.h[i]))),rms:V.median(a.map(z=>z.rms))};if(a.filter(z=>Math.abs(z.m-m)<=.45&&dist(z,x)<=3.5).length/a.length<.8)return null;return {...x,n:a.length}}
+function nearby(p,m){p=clean(p);return Object.fromEntries(keys.map(k=>[k,p[k].filter(x=>Math.abs(x.m-m)<=.75)]))}
+function coverage(p,m){let a=nearby(p,m);return keys.map(k=>a[k].length)}
+function classify(f,p){let fail=reason=>({vowel:null,reason,method:'harmonic'});let x=feature(f);if(!x)return fail('高音：倍音・周期性・録音品質の条件不足');let a=nearby(p,x.m);if(keys.some(k=>a[k].length<2))return fail('高音：近い音程で5母音を各2回登録してください');let candidates=keys.map(k=>{let ds=a[k].filter(y=>Math.abs(y.rms-x.rms)<=10).map(y=>dist(x,y)).sort((a,b)=>a-b);return {k,d:ds.length>=2?(ds[0]+ds[1])/2:Infinity}}).sort((a,b)=>a.d-b.d);if(candidates.some(y=>!F(y.d)))return fail('高音：登録時との音量差が大きい');let [a1,a2]=candidates;if(a1.d>4||a2.d-a1.d<2.5)return fail('高音：母音間の違いが不明瞭');return {vowel:a1.k,reason:'高音・近接音程の倍音テンプレート比較（推定）',method:'harmonic',distance:a1.d,margin:a2.d-a1.d}}
+const api={feature,clean,add,summarize,coverage,classify,storageKey,low,high,keys};if(typeof module!=='undefined')module.exports=api;else root.HighVowel=api})(globalThis);

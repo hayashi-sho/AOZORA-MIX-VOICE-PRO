@@ -1,0 +1,13 @@
+(function(root){'use strict';
+const V=typeof module!=='undefined'?require('./engine.js'):root.Vocal,F=Number.isFinite,med=a=>a.length?V.median(a):null;
+function features(raw,q){if(!raw||!q)return null;let h=raw.h;return {h12:F(raw.h12)?raw.h12:null,upper:F(q.upperRatio)?q.upperRatio*100:null,centroid:F(q.centroid)?q.centroid:null,residual:F(q.residual)?q.residual*100:null,period:F(raw.p)?raw.p*100:null,h:Array.isArray(h)?h.slice(0,6):[]};}
+const defs=[['h12','H1−H2','dB'],['upper','3kHz以上の成分','pt'],['centroid','スペクトル重心','Hz'],['residual','非倍音成分','pt'],['period','周期性','pt']];
+function stable(a,i){let x=a[i];return i>=2&&i+2<a.length&&F(x?.m)&&a.slice(i-2,i+3).every(z=>F(z.m)&&Math.abs(z.m-x.m)<=.35);}
+function analyze(a,b,shift,sameVowel=false){let pairs=[],moves=[],by=new Map();for(let i=0;i<a.length;i++){let j=i+shift,x=a[i],y=b[j];if(!y||!F(x.m)||!F(y.m))continue;
+if(Math.abs(x.m-y.m)<=.35&&stable(a,i)&&stable(b,j)&&x.tone&&y.tone){let p={t:x.t,other:y.t,m:Math.round(x.m),a:x.tone,b:y.tone};pairs.push(p);if(!by.has(p.m))by.set(p.m,[]);by.get(p.m).push(p);}
+if(i>=4&&j>=4){let ax=a.slice(i-4,i+1),bx=b.slice(j-4,j+1);if(ax.every(z=>F(z.m))&&bx.every(z=>F(z.m))){let da=x.m-ax[0].m,db=y.m-bx[0].m;if(Math.abs(da)>=1.5&&Math.abs(da)<=12)moves.push({t:x.t,other:y.t,ref:da,own:db,diff:100*(db-da)});}}}
+let stats=list=>defs.map(([key,label,unit])=>{let ps=list.filter(p=>F(p.a[key])&&F(p.b[key]));return {key,label,unit,n:ps.length,ref:ps.length>=20?med(ps.map(p=>p.a[key])):null,own:ps.length>=20?med(ps.map(p=>p.b[key])):null,delta:ps.length>=20?med(ps.map(p=>p.b[key]-p.a[key])):null};});
+let notes=[...by].filter(([m,p])=>p.length>=20).map(([m,p])=>({m,n:p.length,metrics:stats(p)}));let harmonic=Array.from({length:6},(_,k)=>{let ps=pairs.filter(p=>F(p.a.h[k])&&F(p.b.h[k])&&p.a.h[k]>-65&&p.b.h[k]>-65);return {k:k+1,n:ps.length,a:ps.length>=20?med(ps.map(p=>p.a.h[k])):null,b:ps.length>=20?med(ps.map(p=>p.b.h[k])):null};});
+let review=[];for(let p of moves){if(Math.abs(p.diff)<100)continue;let last=review.at(-1);if(last&&p.t-last.end<=.076){last.end=p.t;last.max=Math.max(last.max,Math.abs(p.diff));}else review.push({start:p.t,end:p.t,other:p.other,max:Math.abs(p.diff)});}
+return {ok:sameVowel&&pairs.length>=20,n:pairs.length,metrics:sameVowel?stats(pairs):[],notes:sameVowel?notes:[],harmonic:sameVowel?harmonic:[],moves:moves.length,moveError:moves.length>=5?med(moves.map(p=>Math.abs(p.diff))):null,review:review.filter(p=>p.end-p.start>=.049).sort((x,y)=>y.max-x.max).slice(0,10)};}
+const api={features,analyze};if(typeof module!=='undefined')module.exports=api;else root.MatchDetail=api;})(globalThis);
